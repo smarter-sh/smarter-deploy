@@ -69,19 +69,20 @@ git clone https://github.com/smarter-sh/smarter-deploy.git
 cd smarter-deploy
 ```
 
-### 3. Prepare Your Environment File
-
-Smarter requires a [.env](./.env.example) file with your credentials and configuration. You can scaffold a template using the following command:
+### 3. Add Your API Key
 
 ```console
-make                # creates a .env file in the root of the repo
+make                # creates .env, with a new encryption key, and the bootstrap-secrets folder
+printf %s 'sk-...' > bootstrap-secrets/openai_api_key
 ```
 
+Replace `sk-...` with your own [OpenAI API key](https://platform.openai.com/api-keys). The platform runs without one, but OpenAI is the default LLM provider, and most of the example resources use it.
 
 **Important:**
 
-- Open the newly created [.env](./.env.example) file and add your credentials (API keys, passwords, etc.) as needed. The application will not run without this step.
-- Note that [.env](./.env.example) contains copious inline documentation that you can refer to for specific configuration and technical guidance.
+- LLM provider API keys are not `.env` variables. Each is a file in the `bootstrap-secrets` folder, named after its Smarter Secret, e.g. `openai_api_key` or `anthropic_api_key`. [.env.example](./.env.example) lists every name. Both `.env` and `bootstrap-secrets` are gitignored.
+- Keep your [.env](./.env.example) file. Its encryption key is what decrypts the API keys that Smarter stores. Its other settings are optional for running locally, and are documented inline.
+- Upgrading from a version before v1.0.0? Smarter now ignores variables such as `SMARTER_APP_PROVIDER_OPENAI_API_KEY`. Move each value into its file, then delete the variables from `.env`.
 
 ### 4. Initialize the Application
 
@@ -89,7 +90,7 @@ This step does the following:
 
 - pulls the Docker containers (takes around 5 minutes)
 - sets up the MariaDB database tables (takes around 3 minutes)
-- seeds the platform with test data: (takes around 2 minutes)
+- stores your API keys as Smarter Secrets, and seeds the platform with test data: (takes around 2 minutes)
 
 SMARTER_IMAGE_TAG is an environment variable for optionally specifying a Docker image tag. Managed tags and tag patters include:
 
@@ -120,7 +121,7 @@ make run
 
 Go to [http://localhost:9357/login/](http://localhost:9357/login/) and log in with:
 
-- **Username:** `admin@smarter.sh`
+- **Username:** `admin@example.com` (or `admin@` your `SMARTER_PLATFORM_ROOT_DOMAIN`, if you set one in `.env`)
 - **Password:** `smarter`
 
 > **Note:** These are default credentials for local testing. You should change them for any production or public-facing deployment.
@@ -161,7 +162,7 @@ Django's `ENGINE` to postgress you would set, `DJANGO_ENGINE=django.db.backends.
 
 **Still stuck?**
 
-- Verify that `APP_PROVIDER_OPENAI_API_KEY` has been set in your .env file in the root of the repository.
+- Verify that your OpenAI API key is in the file `bootstrap-secrets/openai_api_key`, in the root of the repository. If you add or change it after `make init`, run `docker exec smarter-api python manage.py initialize_platform` while the platform is running.
 - Try running `docker compose ps` to see the status of your containers.
 - Check the Docker Desktop dashboard for error logs.
 - Ask for help: [Lawrence McDaniel](https://lawrencemcdaniel.com/contact)

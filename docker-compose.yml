@@ -69,6 +69,10 @@ services:
       - smarter-worker
     env_file:
       - ./.env
+    volumes:
+      # the LLM providers' and tools' API keys, read-only, in this container only: one file per
+      # Smarter Secret, e.g. openai_api_key. initialize_platform (make init) creates the Secrets.
+      - ./bootstrap-secrets:/home/smarter_user/bootstrap-secrets:ro
     environment:
       # smarter-mariadb's MYSQL_ROOT_PASSWORD, as whom initialization (make init) creates the
       # Stackademy course database.

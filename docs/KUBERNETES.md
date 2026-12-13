@@ -8,14 +8,14 @@ Deploy Smarter API and web console to Kubernetes using the public Helm chart, av
 
 ```console
 helm upgrade --install --force smarter oci://ghcr.io/smarter-sh/charts/smarter \
-  --version 0.8.10 \
+  --version <chart version> \
   --timeout 900s \
   --create-namespace \
   --namespace smarter \
-  --set env.SMARTER_APP_PROVIDER_OPENAI_API_KEY=<your-openai-api-key> \
-  --set env.SMARTER_APP_PROVIDER_GOOGLE_MAPS_API_KEY=<your-google-api-key>
   --values values.yaml
 ```
+
+The chart versions are listed on [Artifact Hub](https://artifacthub.io/packages/helm/project-smarter/smarter). The `bootstrapSecrets` values, below, need v1.0.0 or later.
 
 See [values.yaml](https://github.com/smarter-sh/smarter/blob/main/helm/charts/smarter/values.yaml) for all available configuration options.
 
@@ -25,12 +25,14 @@ See [values.yaml](https://github.com/smarter-sh/smarter/blob/main/helm/charts/sm
 
 See the [chart values.yaml](./helm/charts/smarter/values.yaml) for all available parameters, or view the [chart README](./helm/charts/smarter/README.md) for detailed configuration examples.
 
-Minimum required configuration in your `values.yaml`:
+Add your LLM providers' API keys to your `values.yaml`, under `bootstrapSecrets`, not `env`. The chart's init job stores each one as a Smarter Secret of that name. Only `openai_api_key`, the default LLM provider's, is recommended for every platform:
 
 ```yaml
-env:
-  SMARTER_APP_PROVIDER_OPENAI_API_KEY: "YOUR-OPENAI-API-KEY"
-  SMARTER_APP_PROVIDER_GOOGLE_MAPS_API_KEY: "YOUR-GOOGLE-MAPS-API-KEY"
-  SMARTER_APP_PROVIDER_GEMINI_API_KEY: "YOUR-GEMINI-API-KEY"
-  SMARTER_APP_PROVIDER_LLAMA_API_KEY: "LLAMA-API-KEY"
+bootstrapSecrets:
+  openai_api_key: "YOUR-OPENAI-API-KEY"
+  google_maps_api_key: "YOUR-GOOGLE-MAPS-API-KEY"
+  gemini_api_key: "YOUR-GEMINI-API-KEY"
+  llama_api_key: "YOUR-LLAMA-API-KEY"
 ```
+
+A production deployment needs more values than these, such as an encryption key. See the [Production Deployment guide](https://docs.smarter.sh/smarter-platform/installation/production-deployment.html).

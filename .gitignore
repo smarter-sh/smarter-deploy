@@ -15,6 +15,7 @@ db.sqlite3
 .cache.sqlite
 staticfiles
 *.swp
+mysql-data/*
 
 # build artifacts
 # -------------------------------------
@@ -42,6 +43,8 @@ Desktop.ini
 # typical secrets files
 # -------------------------------------
 .env
+# the LLM providers' and tools' API keys, one file per Smarter Secret.
+bootstrap-secrets/
 secrets.json
 config.json
 *.key

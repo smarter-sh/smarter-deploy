@@ -1,12 +1,23 @@
 SHELL := /bin/bash
+
+# scaffold .env from .env.example.
+ifeq ("$(wildcard .env)","")
+    $(shell cp .env.example .env)
+endif
+
+# add a Fernet key to .env if it has none. The key encrypts Smarter Secrets, such as the LLM providers'
+# API keys. Every process must share it: without one, each generates its own, and can't decrypt the others'.
+ifeq ($(shell grep -E '^SMARTER_PLATFORM_FERNET_ENCRYPTION_KEY=.' .env | grep -v SET-ME),)
+    $(shell printf '\nSMARTER_PLATFORM_FERNET_ENCRYPTION_KEY=%s\n' "$$(openssl rand -base64 32 | tr '+/' '-_')" >> .env)
+endif
+
+# the folder of the LLM providers' API keys, which docker-compose.yml mounts. Docker would otherwise create
+# it, owned by root on Linux. See section LLM PROVIDERS AND TOOLS of .env.example.
+$(shell mkdir -p bootstrap-secrets)
+
 include .env
 export PATH := /usr/local/bin:$(PATH)
 export
-
-ifneq ("$(wildcard .env)","")
-else
-    $(shell cp .env.example .env)
-endif
 
 .PHONY: all init run docker-check docker-shell docker-init docker-run docker-prune helm-update help
 
