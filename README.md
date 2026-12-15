@@ -146,6 +146,67 @@ Django's `ENGINE` to postgress you would set, `DJANGO_ENGINE=django.db.backends.
 
 **Note**: values that you include in `.env` will override both Smarter as well as Django default settings.
 
+## Install on AWS EKS
+
+This repository also deploys Smarter to AWS EKS, in two kinds of installation:
+
+- **Dedicated**: one customer's own Smarter, e.g. `ubc.smarter.sh` and its alpha environment,
+  `alpha.ubc.smarter.sh`, in the namespaces `smarter-ubc-prod` and `smarter-ubc-alpha`, in whichever AWS region
+  is closest to the customer.
+- **Multi-tenant**: one per AWS region, named after the region as the AWS console is:
+  `ca-central-1.console.smarter.sh`, `us-east-2.console.smarter.sh` and `eu-central-2.console.smarter.sh`, in the
+  namespace `smarter-console-prod` of the region's EKS cluster, and an alpha environment, e.g.
+  `alpha.us-east-2.console.smarter.sh`, in `smarter-console-alpha`.
+
+The Deploy workflow, [.github/workflows/deploy.yml](./.github/workflows/deploy.yml), installs a release of
+Smarter in every prod environment when smarter's Build workflow releases a version on main (it sends this
+repository a `smarter-release` event with the release's tag), or in one environment, by its host, when you run it
+from the Actions tab with a release's tag, e.g. `v1.7.0`. smarter-sh/smarter itself deploys nothing.
+
+It doesn't have a deploy procedure of its own. It checks out [smarter-sh/smarter](https://github.com/smarter-sh/smarter)
+at the release's tag and runs that release's deploy action, which matches the release's Helm chart, with the
+environment's settings. The image comes from Docker Hub, `mcdaniel0073/smarter:<tag>`, and the cluster pulls it
+through its ECR pull-through cache.
+
+### Before the first deployment
+
+1. Build the installation's AWS resources with [smarter-infrastructure](https://github.com/smarter-sh/smarter-infrastructure):
+   the cluster in `aws/regions/<region>/stack` (except in ca-central-1, whose cluster exists), then the
+   environment in `aws/regions/<region>/<installation>/<environment>`, e.g. `console/prod` or `ubc/alpha`.
+2. Create a GitHub Environment named after the environment's host, e.g. `us-east-2.console.smarter.sh`
+   (Settings, Environments), and give it these secrets. Their values are in smarter-infrastructure's
+   outputs for the environment.
+
+   | Secret                    | Value                                                              |
+   | ------------------------- | ------------------------------------------------------------------ |
+   | `EKS_CLUSTER_NAME`        | The region's EKS cluster                                           |
+   | `AWS_ACCESS_KEY_ID`       | The deploy user's key, which may run helm upgrade in the namespace |
+   | `AWS_SECRET_ACCESS_KEY`   | Its secret                                                         |
+   | `AWS_IAM_ROLE_ARN`        | The pods' IRSA role, `...-smarter-irsa`                            |
+   | `AWS_BACKUP_IAM_ROLE_ARN` | The MariaDB backup's IRSA role                                     |
+
+   The environment that runs the Slack bot (its file sets `SLACK_BOT_ENABLED=true`) also needs
+   `SLACK_APP_TOKEN` and `SLACK_BOT_AGENT_URL`. An Environment's `DEBUG_MODE` secret replaces its file's
+   `DEBUG_MODE`. An environment that already exists keeps its values: copy them from wherever it was deployed
+   from before.
+
+   The key that encrypts each environment's Smarter Secrets isn't a GitHub secret: smarter-infrastructure
+   generates it once per environment, in the Kubernetes Secret `smarter-fernet-encryption-key` in its
+   namespace, and the deployment reads it from there. A deployment stops if the Secret doesn't exist.
+
+3. Give the repository the secrets that every environment shares: the LLM providers' API keys
+   (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, ...), `DOCKERHUB_USERNAME`, `SLACK_BOT_TOKEN`, `DEPLOY_NOTIFY_EMAILS`
+   (who gets the "deployed" email), the branding and the social login settings. The workflow passes the same secrets that smarter's own Deploy workflow does, and lists
+   them by name. A GitHub Environment's secret replaces the repository's secret of the same name, for that
+   environment.
+4. Add the environment's settings file (below), and its host to the workflow's `host` options.
+
+### Settings
+
+Each environment's settings are in [installations/](./installations), one file per environment, named after
+its host: its domain, its namespace, the image, the replicas and its features. They are public, so they hold
+no secret. An alpha environment's file is a copy of prod's, with `ENVIRONMENT=alpha`.
+
 ## Troubleshooting & FAQ
 
 **Docker not running?**

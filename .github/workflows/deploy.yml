@@ -1,0 +1,222 @@
+#------------------------------------------------------------------------------
+# Deploy a release of Smarter to one environment on AWS EKS, or to every prod
+# environment, by the environment's host. smarter-sh/smarter deploys nothing:
+# when its Build workflow releases a version on main, its handoff job sends
+# this repository a smarter-release event with the release's tag, and this
+# workflow deploys it to every prod environment. Run it by hand to deploy one
+# environment, e.g. an alpha, or an older release.
+#
+# - ubc.smarter.sh and alpha.ubc.smarter.sh: the dedicated installation ubc
+# - ca-central-1.console.smarter.sh, us-east-2.console.smarter.sh and
+#   eu-central-2.console.smarter.sh: the multi-tenant installations
+#
+# Each environment has:
+# - installations/<host>.env: its settings, none of them secret. The job loads
+#   the file into its environment.
+# - a GitHub Environment of the same name, whose secrets are its credentials,
+#   its cluster's name and its IAM roles' ARNs. A repository secret of the same
+#   name is the default of every environment, e.g. the LLM providers' API keys.
+#
+# To add an environment, add its file, its GitHub Environment, and its host to
+# the host input's options (and to "all", for a prod environment).
+#
+# The job checks out smarter-sh/smarter at the release's tag and runs that
+# release's own deploy action, which matches that release's Helm chart: it
+# reads the namespace's Secrets that smarter-infrastructure made, and installs
+# the chart with the release's image from Docker Hub, which the cluster pulls
+# through its ECR pull-through cache. See README.md, "Install on AWS EKS".
+#
+# Before the first deployment, build the environment's AWS resources with
+# smarter-infrastructure: aws/regions/<region>/<installation>/<environment>.
+#------------------------------------------------------------------------------
+name: Deploy
+
+on:
+  # smarter's Build workflow, after a release on main: {"tag": "v1.7.0"}
+  repository_dispatch:
+    types: [smarter-release]
+  workflow_dispatch:
+    inputs:
+      host:
+        description: "The environment to deploy, by its host, or every prod environment"
+        required: true
+        type: choice
+        options:
+          - all
+          - ubc.smarter.sh
+          - alpha.ubc.smarter.sh
+          - ca-central-1.console.smarter.sh
+          - us-east-2.console.smarter.sh
+          - eu-central-2.console.smarter.sh
+      tag:
+        description: "The release of smarter-sh/smarter to deploy, e.g. v1.7.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+# The release: the smarter-release event's tag, or the input of a run started by hand.
+# The event deploys every prod environment (the matrix's "all").
+env:
+  RELEASE_TAG: ${{ inputs.tag || github.event.client_payload.tag }}
+
+jobs:
+  deploy:
+    strategy:
+      fail-fast: false
+      matrix:
+        host: ${{ fromJSON((inputs.host || 'all') == 'all' && '["ubc.smarter.sh","ca-central-1.console.smarter.sh","us-east-2.console.smarter.sh","eu-central-2.console.smarter.sh"]' || format('["{0}"]', inputs.host)) }}
+    # one deployment at a time per environment, never cancelled halfway through helm upgrade.
+    concurrency:
+      group: deploy-${{ matrix.host }}
+      cancel-in-progress: false
+    environment: ${{ matrix.host }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout smarter-deploy
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+
+      # Only the KEY=value lines: the comments stay behind.
+      - name: Load the environment's settings
+        shell: bash
+        run: grep -E '^[A-Z][A-Z0-9_]*=' "installations/${{ matrix.host }}.env" >> "$GITHUB_ENV"
+
+      # The workspace becomes smarter at the release's tag: its deploy action, Helm chart and scripts.
+      - name: Checkout smarter
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          repository: smarter-sh/smarter
+          ref: ${{ env.RELEASE_TAG }}
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Deploy
+        uses: ./.github/actions/deploy
+        with:
+          repository: smarter-sh/smarter
+          ref: ${{ env.RELEASE_TAG }}
+          eks-cluster-name: ${{ secrets.EKS_CLUSTER_NAME }}
+          environment: ${{ env.ENVIRONMENT }}
+          namespace-base: ${{ env.NAMESPACE_BASE }}
+          authentication-backends: "${{ secrets.AUTHENTICATION_BACKENDS }}"
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          aws-iam-role-arn: ${{ secrets.AWS_IAM_ROLE_ARN }}
+          aws-backup-iam-role-arn: ${{ secrets.AWS_BACKUP_IAM_ROLE_ARN }}
+          brave-search-api-key: ${{ secrets.BRAVE_SEARCH_API_KEY }}
+          cohere-api-key: ${{ secrets.COHERE_API_KEY }}
+          # an Environment's secret DEBUG_MODE replaces the file's: ubc.smarter.sh's comes from there.
+          debug-mode: ${{ secrets.DEBUG_MODE || env.DEBUG_MODE }}
+          dockerhub-username: ${{ secrets.DOCKERHUB_USERNAME }}
+          dockerhub-pat: ${{ secrets.DOCKERHUB_PAT }}
+          dockerhub-image: ${{ env.DOCKERHUB_IMAGE }}
+          dockerhub-tag: ${{ env.RELEASE_TAG }}
+          egress-proxy-enabled: ${{ env.EGRESS_PROXY_ENABLED }}
+          keda-enabled: ${{ env.KEDA_ENABLED }}
+          replica-count: ${{ env.REPLICA_COUNT }}
+          api-replica-count: ${{ env.API_REPLICA_COUNT }}
+          fireworks-api-key: ${{ secrets.FIREWORKS_API_KEY }}
+          google-service-account-b64: ${{ secrets.GOOGLE_SERVICE_ACCOUNT_B64 }}
+          google-maps-api-key: ${{ secrets.GOOGLE_MAPS_API_KEY }}
+          extension-registry-public-key: ${{ secrets.SMARTER_EXTENSION_REGISTRY_PUBLIC_KEY }}
+          gemini-api-key: ${{ secrets.GEMINI_API_KEY }}
+          llama-api-key: ${{ secrets.LLAMA_API_KEY }}
+          mistral-api-key: ${{ secrets.MISTRAL_API_KEY }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          anthropic-admin-api-key: ${{ secrets.ANTHROPIC_ADMIN_API_KEY }}
+          openai-api-key: ${{ secrets.OPENAI_API_KEY }}
+          openai-admin-api-key: ${{ secrets.OPENAI_ADMIN_API_KEY }}
+          platform-subdomain: ${{ env.PLATFORM_SUBDOMAIN }}
+          platform-region-subdomain: ${{ env.PLATFORM_REGION_SUBDOMAIN }}
+          pinecone-api-key: ${{ secrets.PINECONE_API_KEY }}
+          root-domain: ${{ env.ROOT_DOMAIN }}
+          smarter-branding-address1: ${{ secrets.SMARTER_BRANDING_ADDRESS1 }}
+          smarter-branding-address2: ${{ secrets.SMARTER_BRANDING_ADDRESS2 }}
+          smarter-branding-city: ${{ secrets.SMARTER_BRANDING_CITY }}
+          smarter-branding-state: ${{ secrets.SMARTER_BRANDING_STATE }}
+          smarter-branding-postal-code: ${{ secrets.SMARTER_BRANDING_POSTAL_CODE }}
+          smarter-branding-country: ${{ secrets.SMARTER_BRANDING_COUNTRY }}
+          smarter-branding-currency: ${{ secrets.SMARTER_BRANDING_CURRENCY }}
+          smarter-branding-timezone: ${{ secrets.SMARTER_BRANDING_TIMEZONE }}
+          smarter-branding-contact-url: ${{ secrets.SMARTER_BRANDING_CONTACT_URL }}
+          smarter-branding-corporate-name: ${{ secrets.SMARTER_BRANDING_CORPORATE_NAME }}
+          smarter-branding-support-email: ${{ secrets.SMARTER_BRANDING_SUPPORT_EMAIL }}
+          smarter-branding-primary-contact: ${{ secrets.SMARTER_BRANDING_PRIMARY_CONTACT }}
+          smarter-branding-support-hours: ${{ secrets.SMARTER_BRANDING_SUPPORT_HOURS }}
+          smarter-branding-support-phone-number: ${{ secrets.SMARTER_BRANDING_SUPPORT_PHONE_NUMBER }}
+          smarter-email-admin: ${{ secrets.SMARTER_EMAIL_ADMIN }}
+          smarter-cache-expiration: ${{ env.SMARTER_SUBSYSTEM_CACHE_EXPIRATION }}
+          smarter-enable-web-console-terminal: ${{ env.SMARTER_APP_DASHBOARD_WEB_CONSOLE_TERMINAL_ENABLE }}
+          smarter-static-files-on-cdn: ${{ env.SMARTER_PLATFORM_STATIC_FILES_ON_CDN }}
+          smarter-logo: ${{ secrets.SMARTER_LOGO }}
+          smarter-mariadb-backup-password: ${{ secrets.SMARTER_MYSQL_BACKUP_PASSWORD }}
+          smarter-settings-output: ${{ secrets.SMARTER_SETTINGS_OUTPUT }}
+          # The Slack bot runs where the file sets SLACK_BOT_ENABLED, ubc.smarter.sh: two bots on one
+          # Slack app would each receive part of the messages. It needs all three of slack-app-token,
+          # slack-bot-agent-url and slack-bot-token. The bot token alone lets every environment's init Job
+          # and nightly backup post their logs to SLACK_CHANNEL.
+          slack-app-token: ${{ env.SLACK_BOT_ENABLED == 'true' && secrets.SLACK_APP_TOKEN || '' }}
+          slack-bot-agent-url: ${{ env.SLACK_BOT_ENABLED == 'true' && secrets.SLACK_BOT_AGENT_URL || '' }}
+          slack-bot-token: ${{ secrets.SLACK_BOT_TOKEN }}
+          slack-notify-channel: ${{ env.SLACK_CHANNEL }}
+          social-auth-google-oauth2-key: ${{ secrets.SOCIAL_AUTH_GOOGLE_OAUTH2_KEY }}
+          social-auth-google-oauth2-secret: ${{ secrets.SOCIAL_AUTH_GOOGLE_OAUTH2_SECRET }}
+          social-auth-github-key: ${{ secrets.SOCIAL_AUTH_GITHUB_KEY }}
+          social-auth-github-secret: ${{ secrets.SOCIAL_AUTH_GITHUB_SECRET }}
+          social-auth-linkedin-oauth2-key: ${{ secrets.SOCIAL_AUTH_LINKEDIN_OAUTH2_KEY }}
+          social-auth-linkedin-oauth2-secret: ${{ secrets.SOCIAL_AUTH_LINKEDIN_OAUTH2_SECRET }}
+          tavily-api-key: ${{ secrets.TAVILY_API_KEY }}
+          togetherai-api-key: ${{ secrets.TOGETHERAI_API_KEY }}
+
+      # The platform is already deployed: an email that can't be sent doesn't fail the run. The
+      # environment's deploy user may send email with SES. DEPLOY_NOTIFY_EMAILS: comma-separated.
+      - name: Send Email
+        continue-on-error: true
+        uses: ./.github/actions/send-mail
+        with:
+          environment: ${{ env.ENVIRONMENT }}
+          subdomain: ${{ env.PLATFORM_SUBDOMAIN }}
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-region: ${{ env.AWS_REGION }}
+          deployment-domain: ${{ matrix.host }}
+          to: ${{ secrets.DEPLOY_NOTIFY_EMAILS }}
+          subject: "GHA - Deployed ${{ matrix.host }} ${{ env.RELEASE_TAG }}"
+          body: "${{ matrix.host }} version ${{ env.RELEASE_TAG }} was deployed successfully."
+
+      # The deployment, posted to SLACK_CHANNEL, whether it succeeded or not, with smarter's
+      # scripts/slack_post.py and the SLACK_BOT_TOKEN secret; without it, nothing is posted. The
+      # init Job that the deployment starts posts its own log to the same channel when it finishes.
+      - name: Tell Slack
+        if: always()
+        continue-on-error: true
+        shell: bash
+        env:
+          SLACK_BOT_TOKEN: ${{ secrets.SLACK_BOT_TOKEN }}
+          HOST: ${{ matrix.host }}
+          RESULT: ${{ job.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          SMARTER_URL="https://github.com/smarter-sh/smarter"
+          if [ "$RESULT" = "success" ]; then
+            ICON=":rocket:"; OUTCOME="deployed"
+          else
+            ICON=":x:"; OUTCOME="failed to deploy"
+          fi
+          PREVIOUS=$(git describe --tags --abbrev=0 "${RELEASE_TAG}^" 2>/dev/null || true)
+          CHART=$(yq '.version' helm/charts/smarter/Chart.yaml 2>/dev/null || true)
+          {
+            echo "${ICON} *Deploy #${GITHUB_RUN_NUMBER}: ${HOST} ${OUTCOME}* · ${GITHUB_ACTOR}"
+            echo "• Environment: \`${ENVIRONMENT}\` · <https://${HOST}/|${HOST}>"
+            echo "• Version: <${SMARTER_URL}/releases/tag/${RELEASE_TAG}|${RELEASE_TAG}>"
+            if [ -n "$PREVIOUS" ]; then
+              echo "• Changes since ${PREVIOUS}: <${SMARTER_URL}/compare/${PREVIOUS}...${RELEASE_TAG}|${PREVIOUS}...${RELEASE_TAG}>"
+            fi
+            echo "• Image: \`${DOCKERHUB_IMAGE}:${RELEASE_TAG}\` (Docker Hub)"
+            [ -n "$CHART" ] && echo "• Helm chart: \`smarter ${CHART}\`"
+            [ "$RESULT" = "success" ] && echo "• The init job posts its log here when it finishes."
+            echo "<${RUN_URL}|View the run>"
+          } | python3 -I scripts/slack_post.py --channel "$SLACK_CHANNEL"
