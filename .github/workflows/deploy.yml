@@ -115,6 +115,7 @@ jobs:
           dockerhub-image: ${{ env.DOCKERHUB_IMAGE }}
           dockerhub-tag: ${{ env.RELEASE_TAG }}
           egress-proxy-enabled: ${{ env.EGRESS_PROXY_ENABLED }}
+          egress-proxy-action: ${{ env.EGRESS_PROXY_ACTION }}
           keda-enabled: ${{ env.KEDA_ENABLED }}
           replica-count: ${{ env.REPLICA_COUNT }}
           api-replica-count: ${{ env.API_REPLICA_COUNT }}
