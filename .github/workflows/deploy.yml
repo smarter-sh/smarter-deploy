@@ -49,14 +49,16 @@ on:
           - us-east-2.console.smarter.sh
           - eu-central-2.console.smarter.sh
       tag:
-        description: "The release of smarter-sh/smarter to deploy, e.g. v1.7.0"
-        required: true
+        description: "The release of smarter-sh/smarter to deploy, e.g. v1.7.0. Blank or latest: the newest release"
+        required: false
+        default: latest
         type: string
 
 permissions:
   contents: read
 
-# The release: the smarter-release event's tag, or the input of a run started by hand.
+# The release: the smarter-release event's tag, or the input of a run started by hand. The job's
+# first step replaces a blank tag, or latest, with the newest release's tag.
 # The event deploys every prod environment (the matrix's "all").
 env:
   RELEASE_TAG: ${{ inputs.tag || github.event.client_payload.tag }}
@@ -75,6 +77,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Writes the newest release's tag, e.g. v1.11.4, to RELEASE_TAG, which every later step reads.
+      # gh release view, given no tag, returns the release that GitHub marks as Latest on
+      # https://github.com/smarter-sh/smarter/releases, which is never a prerelease (an alpha or a beta).
+      - name: Find the newest release
+        if: env.RELEASE_TAG == '' || env.RELEASE_TAG == 'latest'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NEWEST_TAG=$(gh release view --repo smarter-sh/smarter --json tagName --jq .tagName)
+          echo "Deploying the newest release, ${NEWEST_TAG}"
+          echo "RELEASE_TAG=${NEWEST_TAG}" >> "$GITHUB_ENV"
+
       - name: Checkout smarter-deploy
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
 

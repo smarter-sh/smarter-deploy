@@ -161,7 +161,8 @@ This repository also deploys Smarter to AWS EKS, in two kinds of installation:
 The Deploy workflow, [.github/workflows/deploy.yml](./.github/workflows/deploy.yml), installs a release of
 Smarter in every prod environment when smarter's Build workflow releases a version on main (it sends this
 repository a `smarter-release` event with the release's tag), or in one environment, by its host, when you run it
-from the Actions tab with a release's tag, e.g. `v1.7.0`. smarter-sh/smarter itself deploys nothing.
+from the Actions tab with a release's tag, e.g. `v1.7.0`, or with `latest` or a blank tag for the newest release.
+smarter-sh/smarter itself deploys nothing.
 
 It doesn't have a deploy procedure of its own. It checks out [smarter-sh/smarter](https://github.com/smarter-sh/smarter)
 at the release's tag and runs that release's deploy action, which matches the release's Helm chart, with the
