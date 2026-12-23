@@ -165,7 +165,7 @@ jobs:
           smarter-branding-support-phone-number: ${{ secrets.SMARTER_BRANDING_SUPPORT_PHONE_NUMBER }}
           smarter-email-admin: ${{ secrets.SMARTER_EMAIL_ADMIN }}
           smarter-cache-expiration: ${{ env.SMARTER_SUBSYSTEM_CACHE_EXPIRATION }}
-          smarter-enable-web-console-terminal: ${{ env.SMARTER_APP_DASHBOARD_WEB_CONSOLE_TERMINAL_ENABLE }}
+          smarter-enable-web-console-terminal: ${{ env.SMARTER_APP_CONSOLE_TERMINAL_ENABLE }}
           smarter-static-files-on-cdn: ${{ env.SMARTER_PLATFORM_STATIC_FILES_ON_CDN }}
           smarter-trusted-proxy-depth: ${{ env.SMARTER_PLATFORM_TRUSTED_PROXY_DEPTH }}
           smarter-logo: ${{ secrets.SMARTER_LOGO }}
